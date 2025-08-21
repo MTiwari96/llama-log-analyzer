@@ -1,0 +1,161 @@
+services:
+  zookeeper:
+    image: bitnami/zookeeper:3.9.0
+    environment:
+      - ALLOW_ANONYMOUS_LOGIN=yes
+    ports:
+      - "2181:2181"
+    networks:
+      - elknet
+
+  kafka:
+    image: bitnami/kafka:3.5.1
+    environment:
+      - KAFKA_BROKER_ID=1
+      - KAFKA_ZOOKEEPER_CONNECT=zookeeper:2181
+      - ALLOW_PLAINTEXT_LISTENER=yes
+      - KAFKA_CFG_DELETE_TOPIC_ENABLE=true
+      - KAFKA_CFG_AUTO_CREATE_TOPICS_ENABLE=true
+      - KAFKA_LISTENERS=PLAINTEXT://:9092
+      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://10.42.122.252:9092
+    networks:
+      - elknet
+    ports:
+      - "9092:9092"
+
+  kafka-connect:
+    image: confluentinc/cp-kafka-connect:latest
+    depends_on:
+      - kafka
+    ports:
+      - "8083:8083"
+    environment:
+      CONNECT_BOOTSTRAP_SERVERS: localhost:9092
+      CONNECT_REST_PORT: 8083
+      CONNECT_REST_ADVERTISED_HOST_NAME: kafka-connect
+      CONNECT_GROUP_ID: "connect-cluster"
+      CONNECT_CONFIG_STORAGE_TOPIC: "connect-configs"
+      CONNECT_OFFSET_STORAGE_TOPIC: "connect-offsets"
+      CONNECT_STATUS_STORAGE_TOPIC: "connect-status"
+      CONNECT_KEY_CONVERTER: "org.apache.kafka.connect.storage.StringConverter"
+      CONNECT_VALUE_CONVERTER: "org.apache.kafka.connect.storage.StringConverter"
+      CONNECT_PLUGIN_PATH: "/usr/share/java"
+    networks:
+      - elknet
+
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.13.4
+    container_name: logstash
+    command: >
+      bash -c "logstash-plugin install logstash-input-opensearch && logstash"
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./logstash.conf:/usr/share/logstash/pipeline/logstash.conf
+    depends_on:
+      - kafka
+      - opensearch
+    environment:
+      - LS_JAVA_OPTS=-Xms256m -Xmx512m
+      - xpack.monitoring.enabled=false
+    networks:
+      - elknet
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama
+    container_name: ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - log-analyzer_ollama_models:/root/.ollama
+    environment:
+      - OLLAMA_MODELS=/root/.ollama
+    restart: unless-stopped
+    networks:
+      - elknet
+
+  opensearch:
+    image: opensearchproject/opensearch:2.12.0
+    container_name: opensearch
+    environment:
+      - discovery.type=single-node
+      - plugins.security.disabled=true
+      - bootstrap.memory_lock=true
+      - OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m
+      - OPENSEARCH_INITIAL_ADMIN_PASSWORD=Manish@1234#TestOpenSearch
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    ports:
+      - "9200:9200"
+    networks:
+      - elknet
+
+  opensearch-dashboards:
+    image: opensearchproject/opensearch-dashboards:2.12.0
+    container_name: dashboards
+    ports:
+      - "5601:5601"
+    environment:
+      - OPENSEARCH_HOSTS=http://opensearch:9200
+      - DISABLE_SECURITY_DASHBOARDS_PLUGIN=true
+    networks:
+      - elknet
+
+  analyzer:
+    build: .
+    container_name: log-analyzer
+    depends_on:
+      - ollama
+      - opensearch
+    ports:
+      - "8087:8080"
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - MODEL_NAME=codellama:13b
+      - OPENSEARCH_HOST=http://opensearch:9200
+    networks:
+      - elknet
+    restart: unless-stopped
+  logstash-kafka-to-opensearch:
+    image: docker.elastic.co/logstash/logstash:8.13.4
+    container_name: logstash-kafka-to-opensearch
+    command: >
+      bash -c "logstash-plugin install logstash-input-opensearch && logstash"
+    ports:
+      - "5001:5000"
+    volumes:
+      - ./logstash.conf:/usr/share/logstash/pipeline/logstash.conf:ro
+    depends_on:
+      - kafka
+      - opensearch
+    environment:
+      - LS_JAVA_OPTS=-Xms1g -Xmx1g
+      - xpack.monitoring.enabled=false
+    networks:
+      - elknet
+    restart: unless-stopped
+
+  logstash-opensearch-to-kafka:
+    image: docker.elastic.co/logstash/logstash:8.13.4
+    container_name: logstash-opensearch-to-kafka
+    command: >
+      bash -c "logstash-plugin install logstash-input-opensearch && logstash"
+    volumes:
+      - ./logstash-opensearch-to-kafka.conf:/usr/share/logstash/pipeline/logstash.conf:ro
+    depends_on:
+      - kafka
+      - opensearch
+    environment:
+      - LS_JAVA_OPTS=-Xms1g -Xmx1g
+    networks:
+      - elknet
+    restart: unless-stopped
+volumes:
+  log-analyzer_ollama_models:
+
+networks:
+  elknet:
+    driver: bridge

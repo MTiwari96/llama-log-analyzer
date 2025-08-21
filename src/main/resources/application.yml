@@ -1,0 +1,44 @@
+server:
+    port: 8091
+
+spring:
+  kafka:
+    bootstrap-servers: 10.42.122.252:9092
+    consumer:
+      group-id: log-analyzer
+      auto-offset-reset: earliest
+      enable-auto-commit: true
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+      properties:
+        max.poll.records: 1000
+        max.poll.interval.ms: 300000
+    producer:
+      retries: 3
+      acks: all
+      properties:
+        linger.ms: 5
+        batch.size: 16384
+  llm:
+    endpoint: http://localhost:11434/api/generate
+    model: llama3
+  opensearch:
+    host: http://localhost:9200
+    index-pattern: "*"
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    username: mkt.nitmz@gmail.com
+    password: tayr ehee gyhe lmhs
+    protocol: smtp
+    properties:
+      mail:
+        smtp:
+          auth: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+          starttls:
+            enable: true
+            required: true
